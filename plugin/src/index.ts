@@ -23,7 +23,11 @@ const DEFAULT_PORT = 7843;
 // The daemon holds a state request open this long waiting for a change. The runtime's fetch gives up
 // at 15 seconds, so stay well under.
 const WAIT_MS = 8_000;
+// A daemon that restarts is back within a second or two, so a failure retries quickly at first, and
+// only a few in a row (a few seconds) clear the panels and say so.
+const QUICK_RETRY_MS = 1_500;
 const RETRY_MS = 15_000;
+const FAILURES_BEFORE_TELLING = 3;
 const LYRICS_RETRY_MS = 60_000;
 // How often the panels are checked for something new to show; they're only sent when it changed.
 const FRAME_MS = 150;
@@ -448,6 +452,8 @@ phoenix.onUnload(() => {
 // What the last failure was, so a lasting problem is reported once.
 let reported: string | undefined;
 let checked = false;
+// Failed attempts in a row.
+let failures = 0;
 
 function reconnect() {
   reported = undefined;
@@ -481,8 +487,15 @@ async function watch() {
       if (!checked) await check();
       await refresh(WAIT_MS);
       reported = undefined;
+      failures = 0;
     } catch (err) {
       checked = false;
+      failures++;
+      // A short outage keeps the last panel on screen rather than flickering it away.
+      if (failures < FAILURES_BEFORE_TELLING) {
+        await phoenix.sleep(QUICK_RETRY_MS);
+        continue;
+      }
       lost();
       const text = describe(err);
       if (text !== reported) {

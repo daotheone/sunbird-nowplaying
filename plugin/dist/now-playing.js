@@ -365,7 +365,9 @@
   // src/index.ts
   var DEFAULT_PORT = 7843;
   var WAIT_MS = 8e3;
+  var QUICK_RETRY_MS = 1500;
   var RETRY_MS = 15e3;
+  var FAILURES_BEFORE_TELLING = 3;
   var LYRICS_RETRY_MS = 6e4;
   var FRAME_MS = 150;
   var DRAWS = phoenix.platform === "linux";
@@ -732,6 +734,7 @@
   });
   var reported;
   var checked = false;
+  var failures = 0;
   function reconnect() {
     reported = void 0;
     rev = 0;
@@ -761,8 +764,14 @@
         if (!checked) await check();
         await refresh(WAIT_MS);
         reported = void 0;
+        failures = 0;
       } catch (err) {
         checked = false;
+        failures++;
+        if (failures < FAILURES_BEFORE_TELLING) {
+          await phoenix.sleep(QUICK_RETRY_MS);
+          continue;
+        }
         lost();
         const text = describe(err);
         if (text !== reported) {
