@@ -91,11 +91,6 @@
   function volumeTarget(current2, delta) {
     return Math.round(Math.min(1, Math.max(0, current2 + delta)) * 100) / 100;
   }
-  function tag(text) {
-    let hash = 5381;
-    for (const ch of text) hash = (hash * 33 ^ ch.codePointAt(0)) >>> 0;
-    return hash.toString(16);
-  }
   function allLyrics(lines) {
     return lines.map((line) => line.text || "\u266A").join("\n");
   }
@@ -333,7 +328,7 @@
   function elsewhere() {
     return [{ type: "text", text: "This tab shows what you're playing, on your own profile." }];
   }
-  function nowPlayingBlocks({ player: player2, lyrics: lyrics2, lyricsEnabled, art, on }) {
+  function nowPlayingBlocks({ player: player2, lyrics: lyrics2, lyricsEnabled, on }) {
     const track = player2?.track;
     if (!player2 || !track) return [{ type: "text", text: "Nothing is playing." }];
     const playing = player2.status === "playing";
@@ -343,8 +338,7 @@
         type: "entry",
         title: track.title,
         subtitle: [by, track.album ? `on ${track.album}` : ""].filter(Boolean).join(" \xB7 ") || void 0,
-        text: `${playing ? "Playing" : player2.status === "paused" ? "Paused" : "Stopped"} in ${player2.identity}`,
-        images: art ? [art] : void 0
+        text: `${playing ? "Playing" : player2.status === "paused" ? "Paused" : "Stopped"} in ${player2.identity}`
       },
       {
         type: "buttons",
@@ -445,16 +439,9 @@
     profileTab: {
       type: "switch",
       title: "Now Playing tab on your profile",
-      description: "The cover, the controls and all the lyrics, on your own profile",
+      description: "The song, the controls and all the lyrics, on your own profile",
       default: true,
       onChange: () => rebuild()
-    },
-    showArt: {
-      type: "switch",
-      title: "Show album art",
-      description: "The cover on your profile's Now Playing tab, loaded from nowplayingd on this computer",
-      default: true,
-      onChange: () => refreshTab(true)
     },
     previousRestarts: {
       type: "switch",
@@ -681,18 +668,13 @@
     const player2 = current();
     const key = player2 ? songKey(player2) : null;
     const ready = lyrics?.key === key && lyrics?.lines ? lyrics.lines.length : -1;
-    return [key, player2?.status, player2?.identity, ready, settings.showArt, settings.showLyrics].join("|");
+    return [key, player2?.status, player2?.identity, ready, settings.showLyrics].join("|");
   }
   function refreshTab(force = false) {
     const now = tabKey();
     if (!profile || !force && now === tabShown) return;
     tabShown = now;
     profile.update?.();
-  }
-  function artFor(player2) {
-    if (!settings.showArt || !player2.track?.art_url) return null;
-    const port = Math.trunc(Number(settings.daemonPort)) || DEFAULT_PORT;
-    return `http://127.0.0.1:${port}/v1/art?player=${encodeURIComponent(player2.id)}&v=${tag(songKey(player2) ?? "")}`;
   }
   function addTab() {
     return phoenix.ui.addProfileTab({
@@ -705,7 +687,6 @@
           player: player2,
           lyrics: lyrics?.key === key ? lyrics.lines : null,
           lyricsEnabled: settings.showLyrics,
-          art: player2 ? artFor(player2) : null,
           on: { toggle: handlers.toggle, next: handlers.next, previous: handlers.previous }
         });
       }

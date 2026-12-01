@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { allLyrics, clock, idleAfterMs, lineAt, lyricLines, overflows, positionNow, query, seekTarget, showAppName, songKey, tag, ticker, volumeTarget, wrap } from "../src/logic.ts";
+import { allLyrics, clock, idleAfterMs, lineAt, lyricLines, overflows, positionNow, query, seekTarget, showAppName, songKey, ticker, volumeTarget, wrap } from "../src/logic.ts";
 import { elsewhere, nowPlayingBlocks } from "../src/profile.ts";
 import { readLyrics, readView } from "../src/read.ts";
 import { playerPanel, seen, subtitleFor } from "../src/panel.ts";
@@ -184,34 +184,27 @@ test("extra buttons appear only when asked for and supported", () => {
   assert.deepEqual(labels(player({ can_seek: false, volume: null }), true, true), ["Shuffle", "Previous", "Pause", "Next", "Repeat"]);
 });
 
-test("image addresses change with the song and are stable for one", () => {
-  assert.equal(tag("a"), tag("a"));
-  assert.notEqual(tag("a"), tag("b"));
-  assert.match(tag("anything"), /^[0-9a-f]+$/);
-});
-
 test("all the lyrics read top to bottom, with a note for the empty lines", () => {
   assert.equal(allLyrics([{ t: 1, text: "one" }, { t: 2, text: "" }, { t: 3, text: "three" }]), "one\n♪\nthree");
 });
 
 test("the now-playing tab shows the song, the controls and the lyrics", () => {
-  const input = { player: player(), lyrics: [{ t: 1, text: "la" }], lyricsEnabled: true, art: "http://127.0.0.1:7843/v1/art?player=spotify&v=1", on: { toggle: noop, next: noop, previous: noop } };
+  const input = { player: player(), lyrics: [{ t: 1, text: "la" }], lyricsEnabled: true, on: { toggle: noop, next: noop, previous: noop } };
   const blocks = nowPlayingBlocks(input);
   assert.deepEqual(blocks.map((b) => b.type), ["entry", "buttons", "text"]);
   const entry = blocks[0] as { title: string; subtitle?: string; text: string; images?: string[] };
   assert.equal(entry.title, "Song");
   assert.equal(entry.subtitle, "by A, B · on Album");
   assert.equal(entry.text, "Playing in Spotify");
-  assert.deepEqual(entry.images, [input.art]);
+  assert.equal(entry.images, undefined, "desktop would print an image URL as text");
   assert.equal((blocks[2] as { text: string }).text, "la");
 });
 
 test("the tab explains itself when there is nothing to show", () => {
-  const base = { player: player(), lyrics: null, lyricsEnabled: true, art: null, on: { toggle: noop, next: noop, previous: noop } };
+  const base = { player: player(), lyrics: null, lyricsEnabled: true, on: { toggle: noop, next: noop, previous: noop } };
   assert.equal((nowPlayingBlocks({ ...base, player: null })[0] as { text: string }).text, "Nothing is playing.");
   assert.equal((nowPlayingBlocks(base)[2] as { text: string }).text, "No synced lyrics for this song.");
   assert.match((nowPlayingBlocks({ ...base, lyricsEnabled: false })[2] as { text: string }).text, /Turn on/);
-  assert.equal((nowPlayingBlocks(base)[0] as { images?: string[] }).images, undefined, "no art, no image");
   const paused = nowPlayingBlocks({ ...base, player: player({ status: "paused" }) });
   assert.equal((paused[1] as { buttons: { label: string }[] }).buttons[1]!.label, "▶ Play");
   assert.match((elsewhere()[0] as { text: string }).text, /own profile/);

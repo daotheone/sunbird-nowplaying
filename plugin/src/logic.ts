@@ -126,12 +126,6 @@ export function volumeTarget(current: number, delta: number): number {
   return Math.round(Math.min(1, Math.max(0, current + delta)) * 100) / 100;
 }
 
-// A short stable tag for a song, to put in an image address so a new song never shows the old cover.
-export function tag(text: string): string {
-  let hash = 5381;
-  for (const ch of text) hash = ((hash * 33) ^ ch.codePointAt(0)!) >>> 0;
-  return hash.toString(16);
-}
 
 // Every line of the lyrics, one per row, for a page that shows them all.
 export function allLyrics(lines: readonly Line[]): string {

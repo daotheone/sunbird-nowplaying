@@ -12,7 +12,6 @@ import {
   seekTarget,
   showAppName,
   songKey,
-  tag,
   volumeTarget,
 } from "./logic.ts";
 import { lyricsPanel, playerPanel, seen, subtitleFor, type Handlers } from "./panel.ts";
@@ -108,16 +107,9 @@ const settings = phoenix.settings.define({
   profileTab: {
     type: "switch",
     title: "Now Playing tab on your profile",
-    description: "The cover, the controls and all the lyrics, on your own profile",
+    description: "The song, the controls and all the lyrics, on your own profile",
     default: true,
     onChange: () => rebuild(),
-  },
-  showArt: {
-    type: "switch",
-    title: "Show album art",
-    description: "The cover on your profile's Now Playing tab, loaded from nowplayingd on this computer",
-    default: true,
-    onChange: () => refreshTab(true),
   },
   previousRestarts: {
     type: "switch",
@@ -386,7 +378,7 @@ function tabKey(): string {
   const player = current();
   const key = player ? songKey(player) : null;
   const ready = lyrics?.key === key && lyrics?.lines ? lyrics.lines.length : -1;
-  return [key, player?.status, player?.identity, ready, settings.showArt, settings.showLyrics].join("|");
+  return [key, player?.status, player?.identity, ready, settings.showLyrics].join("|");
 }
 
 function refreshTab(force = false) {
@@ -394,13 +386,6 @@ function refreshTab(force = false) {
   if (!profile || (!force && now === tabShown)) return;
   tabShown = now;
   profile.update?.();
-}
-
-function artFor(player: Player): string | null {
-  if (!settings.showArt || !player.track?.art_url) return null;
-  const port = Math.trunc(Number(settings.daemonPort)) || DEFAULT_PORT;
-  // The tag changes with the song, so Discord never reuses the last cover.
-  return `http://127.0.0.1:${port}/v1/art?player=${encodeURIComponent(player.id)}&v=${tag(songKey(player) ?? "")}`;
 }
 
 function addTab(): Phoenix.Remover {
@@ -415,7 +400,6 @@ function addTab(): Phoenix.Remover {
         player,
         lyrics: lyrics?.key === key ? lyrics.lines : null,
         lyricsEnabled: settings.showLyrics,
-        art: player ? artFor(player) : null,
         on: { toggle: handlers.toggle, next: handlers.next, previous: handlers.previous },
       });
     },

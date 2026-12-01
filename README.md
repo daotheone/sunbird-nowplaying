@@ -9,7 +9,7 @@ Media controls and synced lyrics above your account in Discord, for **whatever i
 - **Synced lyrics** from [LRCLIB](https://lrclib.net): the line being sung over the next one, kept on disk so every song costs one request, ever
 - **Several players at once:** shows the one that's playing, with a button to switch, and per-app ignore and prefer lists
 - **Event-driven:** the daemon listens for the players' change signals, so button presses and track changes show up at once with no polling
-- **A Now Playing tab on your profile** with the album cover, the controls and all the lyrics
+- **A Now Playing tab on your profile** with the song, the controls and all the lyrics
 - **Optional extras:** back and forward 10 seconds, volume down and up, and a notification when the song changes
 - Hides itself after you've been idle for a while, and follows your Discord theme
 
@@ -51,7 +51,7 @@ sequenceDiagram
 
 The request that waits is a long-poll, so updates arrive the moment they happen while an idle desktop costs almost nothing. Between answers the plugin runs the progress bar and lyric line itself, and only sends the panel to Discord when something you can see changed.
 
-The daemon only listens on your own machine and refuses anything without the plugin's header or with an `Origin`, so web pages open in your browser can't drive it. The one exception is the album-art address, which Discord's image loader has to fetch without that header; it still refuses foreign hosts and cross-origin loads, and it only ever returns real picture bytes (a file that isn't an image is never sent, whatever a player claims its cover is). The API is documented at the top of [`crates/nowplayingd/src/api.rs`](crates/nowplayingd/src/api.rs).
+The daemon only listens on your own machine and refuses anything without the plugin's header or with an `Origin`, so web pages open in your browser can't drive it. The one exception is the album-art address (`/v1/art`), which an image loader has to fetch without that header; it still refuses foreign hosts and cross-origin loads, and it only ever returns real picture bytes (a file that isn't an image is never sent, whatever a player claims its cover is). The plugin doesn't use it yet; it's there for when Sunbird can draw images on desktop. The API is documented at the top of [`crates/nowplayingd/src/api.rs`](crates/nowplayingd/src/api.rs).
 
 ```
 crates/
@@ -65,15 +65,15 @@ Other systems plug in by implementing `Backend` in `nowplaying-core`; Windows an
 
 ## Settings
 
-In Settings → Sunbird → now-playing: daemon port, show controls, show lyrics and where, a ♪ for songs without lyrics, lyric delay, when to name the app (only when several players are open, by default), **extra buttons** (seek, volume), **announce new songs**, the **Now Playing tab** and its **album art**, previous restarts the song, hide when idle, **ignore these apps**, **prefer these apps**, and purge the lyrics cache.
+In Settings → Sunbird → now-playing: daemon port, show controls, show lyrics and where, a ♪ for songs without lyrics, lyric delay, when to name the app (only when several players are open, by default), **extra buttons** (seek, volume), **announce new songs**, the **Now Playing tab**, previous restarts the song, hide when idle, **ignore these apps**, **prefer these apps**, and purge the lyrics cache.
 
-The Now Playing tab is on your own profile (click your avatar). Album art loads from the daemon on your own machine; if your Discord build doesn't draw images from there, switch **Show album art** off.
+The Now Playing tab is on your own profile (click your avatar).
 
 ## Not possible yet
 
 These need things Sunbird doesn't give plugins yet, so they may come once it does:
 
-- album art in the panel itself (only the profile tab can draw images)
+- album art: Desktop Phoenix's panel takes only text, a bar and buttons, it prints a profile tab's images as their URLs, and the raw view tree that can draw images exists only on mobile
 - seeking by clicking the bar, and a volume slider (no clickable bars or sliders)
 - controls that only appear on hover
 - Windows and macOS (they'd need their own `Backend`)

@@ -248,7 +248,14 @@ async fn art_for<B: Backend>(
         .player(&q.player)
         .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, format!("no such player: {}", q.player)))?;
     let url = player.track.and_then(|t| t.art_url);
-    match app.art.load(url.as_deref()).await {
+    let loaded = app.art.load(url.as_deref()).await;
+    match &loaded {
+        Ok(image) => {
+            tracing::info!(player = %q.player, bytes = image.bytes.len(), kind = image.content_type, "served album art")
+        }
+        Err(err) => tracing::warn!(player = %q.player, %err, "album art not served"),
+    }
+    match loaded {
         // The address carries the song, so a picture never goes stale.
         Ok(image) => Ok((
             [(header::CONTENT_TYPE, image.content_type), (header::CACHE_CONTROL, "private, max-age=3600")],
