@@ -47,6 +47,8 @@ pub struct Player {
     /// `None` when the player has no such control, which hides its button.
     pub shuffle: Option<bool>,
     pub loop_mode: Option<LoopMode>,
+    /// 0.0 to 1.0, or `None` when the player has no volume of its own.
+    pub volume: Option<f64>,
     pub can_next: bool,
     pub can_previous: bool,
     pub can_seek: bool,
@@ -87,6 +89,7 @@ impl PartialEq for Player {
             && self.position_ms == other.position_ms
             && self.shuffle == other.shuffle
             && self.loop_mode == other.loop_mode
+            && self.volume.map(f64::to_bits) == other.volume.map(f64::to_bits)
             && self.can_next == other.can_next
             && self.can_previous == other.can_previous
             && self.can_seek == other.can_seek
@@ -99,9 +102,13 @@ pub enum Command {
     PlayPause,
     Next,
     Previous,
-    SeekTo { position_ms: u64 },
+    SeekTo {
+        position_ms: u64,
+    },
     SetShuffle(bool),
     SetLoop(LoopMode),
+    /// 0.0 to 1.0.
+    SetVolume(f64),
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -131,6 +138,7 @@ mod tests {
             sampled_at: Instant::now(),
             shuffle: None,
             loop_mode: None,
+            volume: None,
             can_next: true,
             can_previous: true,
             can_seek: true,

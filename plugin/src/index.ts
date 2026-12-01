@@ -2,8 +2,21 @@
 // nowplayingd does the operating-system work; this only asks it and draws the answer.
 
 import { API_VERSION, DaemonError, daemon } from "./api.ts";
-import { idleAfterMs, overflows, positionNow, songKey } from "./logic.ts";
+import {
+  type AppNameMode,
+  SEEK_STEP_MS,
+  VOLUME_STEP,
+  idleAfterMs,
+  overflows,
+  positionNow,
+  seekTarget,
+  showAppName,
+  songKey,
+  tag,
+  volumeTarget,
+} from "./logic.ts";
 import { lyricsPanel, playerPanel, seen, subtitleFor, type Handlers } from "./panel.ts";
+import { elsewhere, nowPlayingBlocks } from "./profile.ts";
 import type { Line, Player, View } from "./types.ts";
 
 const DEFAULT_PORT = 7843;
@@ -60,6 +73,47 @@ const settings = phoenix.settings.define({
     title: "Lyric delay",
     description: "Milliseconds to hold lyrics back (negative shows them earlier)",
     default: 0,
+  },
+  showAppName: {
+    type: "select",
+    title: "Show the app's name",
+    description: "Name the app playing, like “in Firefox”",
+    options: [
+      { value: "auto", label: "When several players are open" },
+      { value: "always", label: "Always" },
+      { value: "never", label: "Never" },
+    ],
+    default: "auto",
+  },
+  extraButtons: {
+    type: "multiselect",
+    title: "Extra buttons",
+    description: "More buttons on the player, for players that support them",
+    options: [
+      { value: "seek", label: "Back and forward 10 seconds" },
+      { value: "volume", label: "Volume down and up" },
+    ],
+    default: [],
+  },
+  trackToasts: {
+    type: "switch",
+    title: "Announce new songs",
+    description: "A small notification when the song changes",
+    default: false,
+  },
+  profileTab: {
+    type: "switch",
+    title: "Now Playing tab on your profile",
+    description: "The cover, the controls and all the lyrics, on your own profile",
+    default: true,
+    onChange: () => rebuild(),
+  },
+  showArt: {
+    type: "switch",
+    title: "Show album art",
+    description: "The cover on your profile's Now Playing tab, loaded from nowplayingd on this computer",
+    default: true,
+    onChange: () => refreshTab(true),
   },
   previousRestarts: {
     type: "switch",
@@ -138,6 +192,8 @@ function apply(view: View, mine: number, receivedAt: number): boolean {
   snapshot = { view, receivedAt };
   if (view.active?.status === "playing") idleSince = null;
   else idleSince ??= receivedAt;
+  announce(view.active);
+  refreshTab();
   void loadLyrics();
   return true;
 }
@@ -173,6 +229,7 @@ async function loadLyrics() {
   lyricsLoading = key;
   try {
     lyrics = { key, lines: await api.lyrics(player.track) };
+    refreshTab();
   } catch (err) {
     phoenix.log.warn("now-playing: lyrics:", err);
     lyricsTried = { key, at: Date.now() };
@@ -217,7 +274,24 @@ const handlers: Handlers = {
     return api.control("loop", { player: current()?.id, state: next }, rules());
   }),
   switchPlayer: act(() => api.select({ next: true }, rules())),
+  seekBack: act(() => skip(-SEEK_STEP_MS)),
+  seekForward: act(() => skip(SEEK_STEP_MS)),
+  volumeDown: act(() => nudge(-VOLUME_STEP)),
+  volumeUp: act(() => nudge(VOLUME_STEP)),
 };
+
+function skip(delta: number) {
+  const player = current();
+  if (!player || !snapshot) return Promise.resolve();
+  const to = seekTarget(positionNow(player, snapshot.receivedAt, Date.now()), player.track?.length_ms ?? null, delta);
+  return api.control("seek", { player: player.id, position_ms: Math.round(to) }, rules());
+}
+
+function nudge(delta: number) {
+  const player = current();
+  if (!player || player.volume === null) return Promise.resolve();
+  return api.control("volume", { player: player.id, level: volumeTarget(player.volume, delta) }, rules());
+}
 
 // Drawing.
 
@@ -254,7 +328,15 @@ function draw() {
   paint(
     player,
     settings.showControls
-      ? playerPanel({ player: active, at, step, switchable: (view?.players.length ?? 0) > 1, on: handlers })
+      ? playerPanel({
+          player: active,
+          at,
+          step,
+          switchable: (view?.players.length ?? 0) > 1,
+          showApp: showAppName(settings.showAppName as AppNameMode, view?.players.length ?? 0),
+          extras: { seek: settings.extraButtons.includes("seek"), volume: settings.extraButtons.includes("volume") },
+          on: handlers,
+        })
       : null,
     "p",
   );
@@ -285,8 +367,75 @@ function rebuild() {
   lyricsHandle?.update(null);
   shownPlayer = "";
   shownLyrics = "";
+  profile?.();
+  profile = DRAWS && settings.profileTab ? addTab() : undefined;
   void loadLyrics();
   draw();
+}
+
+// The profile tab, and what makes it draw again.
+
+let profile: Phoenix.Remover | undefined;
+let tabShown = "";
+// What the tab last drew, so it only redraws when it would look different.
+function tabKey(): string {
+  const player = current();
+  const key = player ? songKey(player) : null;
+  const ready = lyrics?.key === key && lyrics?.lines ? lyrics.lines.length : -1;
+  return [key, player?.status, player?.identity, ready, settings.showArt, settings.showLyrics].join("|");
+}
+
+function refreshTab(force = false) {
+  const now = tabKey();
+  if (!profile || (!force && now === tabShown)) return;
+  tabShown = now;
+  profile.update?.();
+}
+
+function artFor(player: Player): string | null {
+  if (!settings.showArt || !player.track?.art_url) return null;
+  const port = Math.trunc(Number(settings.daemonPort)) || DEFAULT_PORT;
+  // The tag changes with the song, so Discord never reuses the last cover.
+  return `http://127.0.0.1:${port}/v1/art?player=${encodeURIComponent(player.id)}&v=${tag(songKey(player) ?? "")}`;
+}
+
+function addTab(): Phoenix.Remover {
+  return phoenix.ui.addProfileTab({
+    title: "Now Playing",
+    render(ctx) {
+      // Only your own profile says what you're playing.
+      if (!ctx.userId || ctx.userId !== ctx.currentUserId) return elsewhere();
+      const player = current();
+      const key = player ? songKey(player) : null;
+      return nowPlayingBlocks({
+        player,
+        lyrics: lyrics?.key === key ? lyrics.lines : null,
+        lyricsEnabled: settings.showLyrics,
+        art: player ? artFor(player) : null,
+        on: { toggle: handlers.toggle, next: handlers.next, previous: handlers.previous },
+      });
+    },
+  });
+}
+
+// A notification when the song changes, but not for the first song seen or for a pause.
+let announced: string | null | undefined;
+
+function announce(player: Player | null) {
+  const key = player?.status === "playing" ? songKey(player) : null;
+  if (announced === undefined) {
+    announced = key;
+    return;
+  }
+  if (key === null || key === announced) return;
+  announced = key;
+  const track = player?.track;
+  if (!settings.trackToasts || !track) return;
+  phoenix.ui.notify({
+    title: track.title,
+    body: [track.artists.join(", "), track.album].filter(Boolean).join(" · ") || undefined,
+    durationMs: 4000,
+  });
 }
 
 // Two loops: one waits on the daemon, the other keeps the panels current in between.
@@ -356,7 +505,7 @@ async function frames() {
     if (due < Date.now()) due = Date.now() + FRAME_MS;
     await phoenix.sleep(due - Date.now());
     const active = current();
-    if (active?.track && settings.showControls && (overflows(active.track.title) || overflows(subtitleFor(active)))) {
+    if (active?.track && settings.showControls && (overflows(active.track.title) || overflows(subtitleFor(active, showAppName(settings.showAppName as AppNameMode, snapshot?.view.players.length ?? 0))))) {
       step++;
     }
     draw();

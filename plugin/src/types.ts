@@ -23,6 +23,8 @@ export interface Player {
   // Null when the player has no such control, which hides its button.
   shuffle: boolean | null;
   loop_mode: LoopMode | null;
+  // 0 to 1, or null when the player has no volume of its own.
+  volume: number | null;
   can_next: boolean;
   can_previous: boolean;
   can_seek: boolean;

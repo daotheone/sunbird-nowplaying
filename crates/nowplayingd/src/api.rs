@@ -3,15 +3,18 @@
 //! ```text
 //! GET  /v1/hello                      who is this, and which API
 //! GET  /v1/state?rev=N&wait_ms=M      the active player; waits up to M ms for a change after rev N
-//! POST /v1/control/{action}           play-pause | next | previous | seek | shuffle | loop
+//! POST /v1/control/{action}           play-pause | next | previous | seek | shuffle | loop | volume
 //! POST /v1/select                     pin a player (?player=ID), unpin (?player=), or ?next=1
 //! GET  /v1/lyrics                     synced lyrics for ?title&artist&album&length_ms
 //! POST /v1/lyrics/purge               forget cached lyrics
+//! GET  /v1/art?player=ID              the player's album art, for Discord to draw (no header needed)
 //! ```
 //!
 //! Every endpoint takes `ignore` and `prefer` (comma-separated app names).
 //! Requests need an `x-nowplaying` header and a loopback `Host`, and must not
 //! carry an `Origin`, which together keep web pages from driving the daemon.
+//! The art endpoint skips the header, since Discord's image loader can't send
+//! one, and only ever returns picture bytes.
 
 use std::{sync::Arc, time::Duration};
 
@@ -28,6 +31,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use crate::{
+    art::{self, Art},
     hub::{Hub, View},
     lyrics::{self, Lyrics},
 };
@@ -40,6 +44,7 @@ const MAX_WAIT: Duration = Duration::from_secs(25);
 pub struct App<B: Backend> {
     pub hub: Arc<Hub<B>>,
     pub lyrics: Lyrics,
+    pub art: Art,
 }
 
 pub fn router<B: Backend>(app: Arc<App<B>>) -> Router {
@@ -50,6 +55,7 @@ pub fn router<B: Backend>(app: Arc<App<B>>) -> Router {
         .route("/v1/select", post(select::<B>))
         .route("/v1/lyrics", get(lyrics_for::<B>))
         .route("/v1/lyrics/purge", post(purge::<B>))
+        .route("/v1/art", get(art_for::<B>))
         .layer(middleware::from_fn(guard))
         .with_state(app)
 }
@@ -86,7 +92,11 @@ async fn guard(request: Request, next: Next) -> Response {
         _ => host,
     };
     let local = matches!(name, "127.0.0.1" | "localhost" | "[::1]");
-    if !local || headers.contains_key(header::ORIGIN) || !headers.contains_key("x-nowplaying") {
+    let needs_header = request.uri().path() != "/v1/art";
+    if !local
+        || headers.contains_key(header::ORIGIN)
+        || (needs_header && !headers.contains_key("x-nowplaying"))
+    {
         return ApiError(StatusCode::FORBIDDEN, "not from the now-playing plugin".into()).into_response();
     }
     next.run(request).await
@@ -132,6 +142,8 @@ async fn state<B: Backend>(State(app): State<Arc<App<B>>>, Query(q): Query<State
 struct ControlQuery {
     player: Option<String>,
     position_ms: Option<u64>,
+    /// 0.0 to 1.0, for `volume`.
+    level: Option<f64>,
     state: Option<String>,
     #[serde(flatten)]
     common: Common,
@@ -155,6 +167,10 @@ async fn control<B: Backend>(
             position_ms: q.position_ms.ok_or_else(|| bad_request("seek needs position_ms"))?,
         },
         "shuffle" => Command::SetShuffle(on()?),
+        "volume" => match q.level {
+            Some(level) if level.is_finite() => Command::SetVolume(level.clamp(0.0, 1.0)),
+            _ => return Err(bad_request("volume needs level, from 0 to 1")),
+        },
         "loop" => Command::SetLoop(match q.state.as_deref() {
             Some("none") => LoopMode::None,
             Some("track") => LoopMode::Track,
@@ -218,6 +234,35 @@ async fn lyrics_for<B: Backend>(
     }
 }
 
+#[derive(Deserialize)]
+struct ArtQuery {
+    player: String,
+}
+
+async fn art_for<B: Backend>(
+    State(app): State<Arc<App<B>>>,
+    Query(q): Query<ArtQuery>,
+) -> Result<Response, ApiError> {
+    let player = app
+        .hub
+        .player(&q.player)
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, format!("no such player: {}", q.player)))?;
+    let url = player.track.and_then(|t| t.art_url);
+    match app.art.load(url.as_deref()).await {
+        // The address carries the song, so a picture never goes stale.
+        Ok(image) => Ok((
+            [(header::CONTENT_TYPE, image.content_type), (header::CACHE_CONTROL, "private, max-age=3600")],
+            image.bytes,
+        )
+            .into_response()),
+        Err(art::Error::None) => Err(ApiError(StatusCode::NOT_FOUND, art::Error::None.to_string())),
+        Err(err @ (art::Error::Refused | art::Error::NotAnImage | art::Error::TooLarge)) => {
+            Err(ApiError(StatusCode::UNPROCESSABLE_ENTITY, err.to_string()))
+        }
+        Err(err) => Err(ApiError(StatusCode::BAD_GATEWAY, err.to_string())),
+    }
+}
+
 async fn purge<B: Backend>(State(app): State<Arc<App<B>>>) -> Json<serde_json::Value> {
     Json(json!({ "purged": app.lyrics.purge() }))
 }
@@ -238,6 +283,7 @@ mod tests {
         let app = Arc::new(App {
             hub: Hub::new(Fake::new(players)),
             lyrics: Lyrics::new("http://127.0.0.1:9", dir),
+            art: Art::new(),
         });
         (router(Arc::clone(&app)), app)
     }
@@ -430,5 +476,78 @@ mod tests {
         let (router, _) = app(vec![]);
         let (status, body) = call(&router, "POST", "/v1/lyrics/purge").await;
         assert_eq!((status, body["purged"].as_u64()), (StatusCode::OK, Some(0)));
+    }
+
+    #[tokio::test]
+    async fn volume_is_clamped_and_needs_a_level() {
+        let (router, app) = app(vec![player("a", Playing)]);
+        assert_eq!(call(&router, "POST", "/v1/control/volume?level=0.4").await.0, StatusCode::NO_CONTENT);
+        assert_eq!(call(&router, "POST", "/v1/control/volume?level=9").await.0, StatusCode::NO_CONTENT);
+        assert_eq!(call(&router, "POST", "/v1/control/volume").await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(call(&router, "POST", "/v1/control/volume?level=loud").await.0, StatusCode::BAD_REQUEST);
+        let sent: Vec<_> =
+            app.hub.backend_for_test().commands.lock().unwrap().iter().map(|(_, c)| *c).collect();
+        assert_eq!(sent, [Command::SetVolume(0.4), Command::SetVolume(1.0)]);
+    }
+
+    /// An image request, as Discord makes it: no plugin header.
+    async fn art_request(
+        router: &Router,
+        host: &str,
+        origin: Option<&str>,
+        query: &str,
+    ) -> (StatusCode, Vec<u8>, Option<String>) {
+        let mut request = Request::builder().uri(format!("/v1/art?{query}")).header("host", host);
+        if let Some(origin) = origin {
+            request = request.header("origin", origin);
+        }
+        let response = router.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+        let status = response.status();
+        let content_type = response.headers().get("content-type").map(|v| v.to_str().unwrap().to_owned());
+        (status, response.into_body().collect().await.unwrap().to_bytes().to_vec(), content_type)
+    }
+
+    #[tokio::test]
+    async fn art_is_served_to_an_image_loader_but_only_as_a_picture() {
+        let dir = tempfile::tempdir().unwrap();
+        let png = dir.path().join("cover.png");
+        std::fs::write(&png, [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 1, 2]).unwrap();
+        let text = dir.path().join("notes.txt");
+        std::fs::write(&text, "private").unwrap();
+
+        let mut with_art = player("a", Playing);
+        with_art.track.as_mut().unwrap().art_url = Some(format!("file://{}", png.display()));
+        let mut sneaky = player("b", Playing);
+        sneaky.track.as_mut().unwrap().art_url = Some(format!("file://{}", text.display()));
+        let (router, _) = app(vec![with_art, sneaky, player("c", Playing)]);
+
+        let (status, body, content_type) = art_request(&router, "127.0.0.1:7843", None, "player=a").await;
+        assert_eq!((status, content_type.as_deref(), body.len()), (StatusCode::OK, Some("image/png"), 10));
+        assert_eq!(
+            art_request(&router, "127.0.0.1:7843", None, "player=b").await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            art_request(&router, "127.0.0.1:7843", None, "player=c").await.0,
+            StatusCode::NOT_FOUND,
+            "no art"
+        );
+        assert_eq!(
+            art_request(&router, "127.0.0.1:7843", None, "player=gone").await.0,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[tokio::test]
+    async fn art_still_refuses_foreign_hosts_and_cross_origin_loads() {
+        let (router, _) = app(vec![player("a", Playing)]);
+        assert_eq!(art_request(&router, "evil.example", None, "player=a").await.0, StatusCode::FORBIDDEN);
+        assert_eq!(
+            art_request(&router, "127.0.0.1:7843", Some("https://evil.example"), "player=a").await.0,
+            StatusCode::FORBIDDEN
+        );
+        // Only art skips the header; everything else still needs it.
+        let request = Request::builder().uri("/v1/state").header("host", "127.0.0.1:7843");
+        assert_eq!(send(&router, request).await.0, StatusCode::FORBIDDEN);
     }
 }

@@ -160,6 +160,10 @@ impl Backend for MprisBackend {
                     })
                     .await
             }
+            Command::SetVolume(level) => {
+                known.volume.ok_or(ControlError::Unsupported)?;
+                proxy.set_volume(level.clamp(0.0, 1.0)).await
+            }
             Command::SeekTo { position_ms } => {
                 if !known.can_seek {
                     return Err(ControlError::Unsupported);

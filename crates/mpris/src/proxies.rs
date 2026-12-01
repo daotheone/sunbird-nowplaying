@@ -31,6 +31,10 @@ pub trait MprisPlayer {
     #[zbus(property)]
     fn set_shuffle(&self, value: bool) -> zbus::Result<()>;
     #[zbus(property)]
+    fn volume(&self) -> zbus::Result<f64>;
+    #[zbus(property)]
+    fn set_volume(&self, value: f64) -> zbus::Result<()>;
+    #[zbus(property)]
     fn loop_status(&self) -> zbus::Result<String>;
     #[zbus(property)]
     fn set_loop_status(&self, value: &str) -> zbus::Result<()>;

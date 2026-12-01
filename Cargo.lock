@@ -889,7 +889,7 @@ dependencies = [
 
 [[package]]
 name = "nowplaying-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "thiserror",
@@ -898,7 +898,7 @@ dependencies = [
 
 [[package]]
 name = "nowplaying-mpris"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "futures-util",
  "nowplaying-core",
@@ -909,7 +909,7 @@ dependencies = [
 
 [[package]]
 name = "nowplayingd"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "axum",

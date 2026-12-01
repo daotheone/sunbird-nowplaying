@@ -16,6 +16,10 @@ export const ICONS = {
   repeat: svg("M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"),
   repeatOne: svg("M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2zm-4-2V9h-1l-2 1v1h1.5v4z"),
   switch: svg("M6.99 11 3 15l3.99 4v-3H14v-2H6.99zM21 9l-3.99-4v3H10v2h7.01v3z"),
+  back: svg("M11 18V6l-8.5 6zm.5-6 8.5 6V6z"),
+  forward: svg("M4 18l8.5-6L4 6zm9-12v12l8.5-6z"),
+  volumeDown: svg("M18.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM5 9v6h4l5 5V4L9 9z"),
+  volumeUp: svg("M3 9v6h4l5 5V4L7 9zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"),
 };
 
 export interface Handlers {
@@ -25,6 +29,16 @@ export interface Handlers {
   shuffle(): void;
   repeat(): void;
   switchPlayer(): void;
+  seekBack(): void;
+  seekForward(): void;
+  volumeDown(): void;
+  volumeUp(): void;
+}
+
+// Buttons beyond the usual five, which the user opts into.
+export interface Extras {
+  seek: boolean;
+  volume: boolean;
 }
 
 export interface PlayerPanelInput {
@@ -34,23 +48,26 @@ export interface PlayerPanelInput {
   step: number;
   // More than one player is open.
   switchable: boolean;
+  // Name the app in the subtitle.
+  showApp: boolean;
+  extras: Extras;
   on: Handlers;
 }
 
-export function subtitleFor(player: Player): string {
+export function subtitleFor(player: Player, showApp = true): string {
   const track = player.track;
   const parts: string[] = [];
   if (track?.artists.length) parts.push(`by ${track.artists.join(", ")}`);
   if (track?.album) parts.push(`on ${track.album}`);
   // Which app plays, since it may be a browser tab rather than a music player.
-  parts.push(`in ${player.identity}`);
+  if (showApp || parts.length === 0) parts.push(`in ${player.identity}`);
   return parts.join(" · ");
 }
 
-export function playerPanel({ player, at, step, switchable, on }: PlayerPanelInput): Phoenix.UserPanel | null {
+export function playerPanel({ player, at, step, switchable, showApp, extras, on }: PlayerPanelInput): Phoenix.UserPanel | null {
   const track = player.track;
   if (!track) return null;
-  const subtitle = subtitleFor(player);
+  const subtitle = subtitleFor(player, showApp);
   // Only the buttons this player has.
   const buttons: Phoenix.UserPanelButton[] = [];
   if (player.shuffle !== null) {
@@ -59,11 +76,14 @@ export function playerPanel({ player, at, step, switchable, on }: PlayerPanelInp
   if (player.can_previous || player.can_seek) {
     buttons.push({ label: "Previous", icon: ICONS.previous, onPress: on.previous });
   }
+  const seek = extras.seek && player.can_seek;
+  if (seek) buttons.push({ label: "Back 10 seconds", icon: ICONS.back, onPress: on.seekBack });
   buttons.push({
     label: player.status === "playing" ? "Pause" : "Play",
     icon: player.status === "playing" ? ICONS.pause : ICONS.play,
     onPress: on.toggle,
   });
+  if (seek) buttons.push({ label: "Forward 10 seconds", icon: ICONS.forward, onPress: on.seekForward });
   if (player.can_next) buttons.push({ label: "Next", icon: ICONS.next, onPress: on.next });
   if (player.loop_mode !== null) {
     buttons.push({
@@ -72,6 +92,10 @@ export function playerPanel({ player, at, step, switchable, on }: PlayerPanelInp
       active: player.loop_mode !== "none",
       onPress: on.repeat,
     });
+  }
+  if (extras.volume && player.volume !== null) {
+    buttons.push({ label: "Volume down", icon: ICONS.volumeDown, onPress: on.volumeDown });
+    buttons.push({ label: "Volume up", icon: ICONS.volumeUp, onPress: on.volumeUp });
   }
   if (switchable) buttons.push({ label: "Switch player", icon: ICONS.switch, onPress: on.switchPlayer });
 

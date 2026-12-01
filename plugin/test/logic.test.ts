@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { clock, idleAfterMs, lineAt, lyricLines, overflows, positionNow, query, songKey, ticker, wrap } from "../src/logic.ts";
+import { allLyrics, clock, idleAfterMs, lineAt, lyricLines, overflows, positionNow, query, seekTarget, showAppName, songKey, tag, ticker, volumeTarget, wrap } from "../src/logic.ts";
+import { elsewhere, nowPlayingBlocks } from "../src/profile.ts";
 import { readLyrics, readView } from "../src/read.ts";
 import { playerPanel, seen, subtitleFor } from "../src/panel.ts";
 import type { Player } from "../src/types.ts";
@@ -15,6 +16,7 @@ const player = (over: Partial<Player> = {}): Player => ({
   position_ms: 10_000,
   shuffle: false,
   loop_mode: "none",
+  volume: 0.5,
   can_next: true,
   can_previous: true,
   can_seek: true,
@@ -22,7 +24,8 @@ const player = (over: Partial<Player> = {}): Player => ({
 });
 
 const noop = () => {};
-const on = { toggle: noop, next: noop, previous: noop, shuffle: noop, repeat: noop, switchPlayer: noop };
+const on = { toggle: noop, next: noop, previous: noop, shuffle: noop, repeat: noop, switchPlayer: noop, seekBack: noop, seekForward: noop, volumeDown: noop, volumeUp: noop };
+const plain = { showApp: true, extras: { seek: false, volume: false } };
 
 test("clock reads minutes, and hours when there are any", () => {
   assert.equal(clock(0), "0:00");
@@ -103,7 +106,7 @@ test("idle minutes become milliseconds, and 0 means never", () => {
 
 test("the panel shows only the buttons the player supports", () => {
   const labels = (p: Player, switchable = false) =>
-    playerPanel({ player: p, at: 0, step: 0, switchable, on })!.buttons!.map((b) => b.label);
+    playerPanel({ player: p, at: 0, step: 0, switchable, ...plain, on })!.buttons!.map((b) => b.label);
   assert.deepEqual(labels(player()), ["Shuffle", "Previous", "Pause", "Next", "Repeat"]);
   assert.deepEqual(labels(player({ shuffle: null, loop_mode: null })), ["Previous", "Pause", "Next"]);
   assert.deepEqual(labels(player({ status: "paused", can_next: false })), ["Shuffle", "Previous", "Play", "Repeat"]);
@@ -111,10 +114,10 @@ test("the panel shows only the buttons the player supports", () => {
 });
 
 test("the panel has a bar only when the length is known, and no panel with no track", () => {
-  const panel = (p: Player) => playerPanel({ player: p, at: 65_000, step: 0, switchable: false, on })!;
+  const panel = (p: Player) => playerPanel({ player: p, at: 65_000, step: 0, switchable: false, ...plain, on })!;
   assert.deepEqual(panel(player()).progress, { value: 0.325, start: "1:05", end: "3:20" });
   assert.equal(panel(player({ track: { ...player().track!, length_ms: null } })).progress, undefined);
-  assert.equal(playerPanel({ player: player({ track: null }), at: 0, step: 0, switchable: false, on }), null);
+  assert.equal(playerPanel({ player: player({ track: null }), at: 0, step: 0, switchable: false, ...plain, on }), null);
 });
 
 test("the subtitle names the artists, album and app", () => {
@@ -123,7 +126,7 @@ test("the subtitle names the artists, album and app", () => {
 });
 
 test("a panel is only sent again when something visible changed", () => {
-  const at = (ms: number) => seen(playerPanel({ player: player(), at: ms, step: 0, switchable: false, on }));
+  const at = (ms: number) => seen(playerPanel({ player: player(), at: ms, step: 0, switchable: false, ...plain, on }));
   assert.equal(at(65_100), at(65_900), "same second, nothing to redraw");
   assert.notEqual(at(65_900), at(66_100));
   assert.equal(seen(null), "");
@@ -143,4 +146,73 @@ test("lyrics read as lines, or as none", () => {
   assert.equal(readLyrics({ lines: null }), null);
   assert.deepEqual(readLyrics({ lines: [{ t: 1, text: "a" }] }), [{ t: 1, text: "a" }]);
   assert.throws(() => readLyrics({ lines: [{ t: "1", text: "a" }] }));
+});
+
+test("the app's name is shown when it helps", () => {
+  assert.equal(showAppName("auto", 1), false);
+  assert.equal(showAppName("auto", 2), true);
+  assert.equal(showAppName("always", 1), true);
+  assert.equal(showAppName("never", 5), false);
+  assert.equal(subtitleFor(player(), false), "by A, B · on Album");
+  assert.equal(subtitleFor(player({ track: { ...player().track!, artists: [], album: null } }), false), "in Spotify", "never an empty line");
+});
+
+test("skipping stays inside the song", () => {
+  assert.equal(seekTarget(65_000, 200_000, 10_000), 75_000);
+  assert.equal(seekTarget(3_000, 200_000, -10_000), 0);
+  assert.equal(seekTarget(195_000, 200_000, 10_000), 199_000);
+  assert.equal(seekTarget(50_000, null, 10_000), 60_000, "a stream has no end to stop at");
+});
+
+test("volume steps stay between silent and full without drifting", () => {
+  assert.equal(volumeTarget(0.5, 0.1), 0.6);
+  assert.equal(volumeTarget(0.95, 0.1), 1);
+  assert.equal(volumeTarget(0.05, -0.1), 0);
+  let level = 0.3;
+  for (let i = 0; i < 7; i++) level = volumeTarget(level, 0.1);
+  assert.equal(level, 1);
+  assert.equal(volumeTarget(0.7, -0.1), 0.6);
+});
+
+test("extra buttons appear only when asked for and supported", () => {
+  const labels = (p: Player, seek: boolean, volume: boolean) =>
+    playerPanel({ player: p, at: 0, step: 0, switchable: false, showApp: true, extras: { seek, volume }, on })!.buttons!.map((b) => b.label);
+  assert.deepEqual(labels(player(), false, false), ["Shuffle", "Previous", "Pause", "Next", "Repeat"]);
+  assert.deepEqual(labels(player(), true, true), [
+    "Shuffle", "Previous", "Back 10 seconds", "Pause", "Forward 10 seconds", "Next", "Repeat", "Volume down", "Volume up",
+  ]);
+  assert.deepEqual(labels(player({ can_seek: false, volume: null }), true, true), ["Shuffle", "Previous", "Pause", "Next", "Repeat"]);
+});
+
+test("image addresses change with the song and are stable for one", () => {
+  assert.equal(tag("a"), tag("a"));
+  assert.notEqual(tag("a"), tag("b"));
+  assert.match(tag("anything"), /^[0-9a-f]+$/);
+});
+
+test("all the lyrics read top to bottom, with a note for the empty lines", () => {
+  assert.equal(allLyrics([{ t: 1, text: "one" }, { t: 2, text: "" }, { t: 3, text: "three" }]), "one\n♪\nthree");
+});
+
+test("the now-playing tab shows the song, the controls and the lyrics", () => {
+  const input = { player: player(), lyrics: [{ t: 1, text: "la" }], lyricsEnabled: true, art: "http://127.0.0.1:7843/v1/art?player=spotify&v=1", on: { toggle: noop, next: noop, previous: noop } };
+  const blocks = nowPlayingBlocks(input);
+  assert.deepEqual(blocks.map((b) => b.type), ["entry", "buttons", "text"]);
+  const entry = blocks[0] as { title: string; subtitle?: string; text: string; images?: string[] };
+  assert.equal(entry.title, "Song");
+  assert.equal(entry.subtitle, "by A, B · on Album");
+  assert.equal(entry.text, "Playing in Spotify");
+  assert.deepEqual(entry.images, [input.art]);
+  assert.equal((blocks[2] as { text: string }).text, "la");
+});
+
+test("the tab explains itself when there is nothing to show", () => {
+  const base = { player: player(), lyrics: null, lyricsEnabled: true, art: null, on: { toggle: noop, next: noop, previous: noop } };
+  assert.equal((nowPlayingBlocks({ ...base, player: null })[0] as { text: string }).text, "Nothing is playing.");
+  assert.equal((nowPlayingBlocks(base)[2] as { text: string }).text, "No synced lyrics for this song.");
+  assert.match((nowPlayingBlocks({ ...base, lyricsEnabled: false })[2] as { text: string }).text, /Turn on/);
+  assert.equal((nowPlayingBlocks(base)[0] as { images?: string[] }).images, undefined, "no art, no image");
+  const paused = nowPlayingBlocks({ ...base, player: player({ status: "paused" }) });
+  assert.equal((paused[1] as { buttons: { label: string }[] }).buttons[1]!.label, "▶ Play");
+  assert.match((elsewhere()[0] as { text: string }).text, /own profile/);
 });

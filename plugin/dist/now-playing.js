@@ -1,5 +1,5 @@
 // @description Media controls and synced lyrics above your account, for any player on Linux
-// @version 0.1.0
+// @version 0.2.0
 // @author daotheone
 // @min-sunbird 2026.11.29.2238
 // @permissions http
@@ -79,6 +79,26 @@
     return Object.entries(fields).filter(([, value]) => value !== void 0 && value !== null && value !== "").map(([name, value]) => `${name}=${encodeURIComponent(String(value))}`).join("&");
   }
   var idleAfterMs = (minutes) => (Number(minutes) || 0) * 6e4;
+  function showAppName(mode, playersOpen) {
+    return mode === "always" || mode === "auto" && playersOpen > 1;
+  }
+  var SEEK_STEP_MS = 1e4;
+  var VOLUME_STEP = 0.1;
+  function seekTarget(at, length, delta) {
+    const target = Math.max(0, at + delta);
+    return length ? Math.min(target, Math.max(0, length - 1e3)) : target;
+  }
+  function volumeTarget(current2, delta) {
+    return Math.round(Math.min(1, Math.max(0, current2 + delta)) * 100) / 100;
+  }
+  function tag(text) {
+    let hash = 5381;
+    for (const ch of text) hash = (hash * 33 ^ ch.codePointAt(0)) >>> 0;
+    return hash.toString(16);
+  }
+  function allLyrics(lines) {
+    return lines.map((line) => line.text || "\u266A").join("\n");
+  }
 
   // src/read.ts
   var isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -121,6 +141,7 @@
       track: maybe(value.track, readTrack),
       position_ms: num(value.position_ms, "a position"),
       shuffle: maybe(value.shuffle, (v) => bool(v, "a shuffle state")),
+      volume: maybe(value.volume, (v) => num(v, "a volume")),
       loop_mode: maybe(value.loop_mode, (v) => LOOPS.includes(v) ? v : fail("a loop mode")),
       can_next: bool(value.can_next, "a capability"),
       can_previous: bool(value.can_previous, "a capability"),
@@ -238,20 +259,24 @@
     next: svg("M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"),
     repeat: svg("M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2z"),
     repeatOne: svg("M7 7h10v3l4-4-4-4v3H5v6h2zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2zm-4-2V9h-1l-2 1v1h1.5v4z"),
-    switch: svg("M6.99 11 3 15l3.99 4v-3H14v-2H6.99zM21 9l-3.99-4v3H10v2h7.01v3z")
+    switch: svg("M6.99 11 3 15l3.99 4v-3H14v-2H6.99zM21 9l-3.99-4v3H10v2h7.01v3z"),
+    back: svg("M11 18V6l-8.5 6zm.5-6 8.5 6V6z"),
+    forward: svg("M4 18l8.5-6L4 6zm9-12v12l8.5-6z"),
+    volumeDown: svg("M18.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM5 9v6h4l5 5V4L9 9z"),
+    volumeUp: svg("M3 9v6h4l5 5V4L7 9zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z")
   };
-  function subtitleFor(player2) {
+  function subtitleFor(player2, showApp = true) {
     const track = player2.track;
     const parts = [];
     if (track?.artists.length) parts.push(`by ${track.artists.join(", ")}`);
     if (track?.album) parts.push(`on ${track.album}`);
-    parts.push(`in ${player2.identity}`);
+    if (showApp || parts.length === 0) parts.push(`in ${player2.identity}`);
     return parts.join(" \xB7 ");
   }
-  function playerPanel({ player: player2, at, step: step2, switchable, on }) {
+  function playerPanel({ player: player2, at, step: step2, switchable, showApp, extras, on }) {
     const track = player2.track;
     if (!track) return null;
-    const subtitle = subtitleFor(player2);
+    const subtitle = subtitleFor(player2, showApp);
     const buttons = [];
     if (player2.shuffle !== null) {
       buttons.push({ label: "Shuffle", icon: ICONS.shuffle, active: player2.shuffle, onPress: on.shuffle });
@@ -259,11 +284,14 @@
     if (player2.can_previous || player2.can_seek) {
       buttons.push({ label: "Previous", icon: ICONS.previous, onPress: on.previous });
     }
+    const seek = extras.seek && player2.can_seek;
+    if (seek) buttons.push({ label: "Back 10 seconds", icon: ICONS.back, onPress: on.seekBack });
     buttons.push({
       label: player2.status === "playing" ? "Pause" : "Play",
       icon: player2.status === "playing" ? ICONS.pause : ICONS.play,
       onPress: on.toggle
     });
+    if (seek) buttons.push({ label: "Forward 10 seconds", icon: ICONS.forward, onPress: on.seekForward });
     if (player2.can_next) buttons.push({ label: "Next", icon: ICONS.next, onPress: on.next });
     if (player2.loop_mode !== null) {
       buttons.push({
@@ -272,6 +300,10 @@
         active: player2.loop_mode !== "none",
         onPress: on.repeat
       });
+    }
+    if (extras.volume && player2.volume !== null) {
+      buttons.push({ label: "Volume down", icon: ICONS.volumeDown, onPress: on.volumeDown });
+      buttons.push({ label: "Volume up", icon: ICONS.volumeUp, onPress: on.volumeUp });
     }
     if (switchable) buttons.push({ label: "Switch player", icon: ICONS.switch, onPress: on.switchPlayer });
     const length = track.length_ms;
@@ -295,6 +327,39 @@
       panel.progress && [panel.progress.start, panel.progress.end],
       panel.buttons?.map((b) => [b.label, b.icon, b.active])
     ]);
+  }
+
+  // src/profile.ts
+  function elsewhere() {
+    return [{ type: "text", text: "This tab shows what you're playing, on your own profile." }];
+  }
+  function nowPlayingBlocks({ player: player2, lyrics: lyrics2, lyricsEnabled, art, on }) {
+    const track = player2?.track;
+    if (!player2 || !track) return [{ type: "text", text: "Nothing is playing." }];
+    const playing = player2.status === "playing";
+    const by = track.artists.length ? `by ${track.artists.join(", ")}` : "";
+    const blocks = [
+      {
+        type: "entry",
+        title: track.title,
+        subtitle: [by, track.album ? `on ${track.album}` : ""].filter(Boolean).join(" \xB7 ") || void 0,
+        text: `${playing ? "Playing" : player2.status === "paused" ? "Paused" : "Stopped"} in ${player2.identity}`,
+        images: art ? [art] : void 0
+      },
+      {
+        type: "buttons",
+        buttons: [
+          { label: "\u23EE Previous", onPress: on.previous },
+          { label: playing ? "\u23F8 Pause" : "\u25B6 Play", onPress: on.toggle },
+          { label: "\u23ED Next", onPress: on.next }
+        ]
+      }
+    ];
+    if (lyrics2?.length) blocks.push({ type: "text", title: "Lyrics", text: allLyrics(lyrics2) });
+    else if (!lyricsEnabled) {
+      blocks.push({ type: "text", title: "Lyrics", text: "Turn on \u201CShow synced lyrics\u201D in this plugin's settings to see them here." });
+    } else blocks.push({ type: "text", title: "Lyrics", text: "No synced lyrics for this song." });
+    return blocks;
   }
 
   // src/index.ts
@@ -347,6 +412,47 @@
       title: "Lyric delay",
       description: "Milliseconds to hold lyrics back (negative shows them earlier)",
       default: 0
+    },
+    showAppName: {
+      type: "select",
+      title: "Show the app's name",
+      description: "Name the app playing, like \u201Cin Firefox\u201D",
+      options: [
+        { value: "auto", label: "When several players are open" },
+        { value: "always", label: "Always" },
+        { value: "never", label: "Never" }
+      ],
+      default: "auto"
+    },
+    extraButtons: {
+      type: "multiselect",
+      title: "Extra buttons",
+      description: "More buttons on the player, for players that support them",
+      options: [
+        { value: "seek", label: "Back and forward 10 seconds" },
+        { value: "volume", label: "Volume down and up" }
+      ],
+      default: []
+    },
+    trackToasts: {
+      type: "switch",
+      title: "Announce new songs",
+      description: "A small notification when the song changes",
+      default: false
+    },
+    profileTab: {
+      type: "switch",
+      title: "Now Playing tab on your profile",
+      description: "The cover, the controls and all the lyrics, on your own profile",
+      default: true,
+      onChange: () => rebuild()
+    },
+    showArt: {
+      type: "switch",
+      title: "Show album art",
+      description: "The cover on your profile's Now Playing tab, loaded from nowplayingd on this computer",
+      default: true,
+      onChange: () => refreshTab(true)
     },
     previousRestarts: {
       type: "switch",
@@ -416,6 +522,8 @@
     snapshot = { view, receivedAt };
     if (view.active?.status === "playing") idleSince = null;
     else idleSince ??= receivedAt;
+    announce(view.active);
+    refreshTab();
     void loadLyrics();
     return true;
   }
@@ -444,6 +552,7 @@
     lyricsLoading = key;
     try {
       lyrics = { key, lines: await api.lyrics(player2.track) };
+      refreshTab();
     } catch (err) {
       phoenix.log.warn("now-playing: lyrics:", err);
       lyricsTried = { key, at: Date.now() };
@@ -479,8 +588,23 @@
       const next = order[(order.indexOf(current()?.loop_mode ?? "none") + 1) % order.length];
       return api.control("loop", { player: current()?.id, state: next }, rules());
     }),
-    switchPlayer: act(() => api.select({ next: true }, rules()))
+    switchPlayer: act(() => api.select({ next: true }, rules())),
+    seekBack: act(() => skip(-SEEK_STEP_MS)),
+    seekForward: act(() => skip(SEEK_STEP_MS)),
+    volumeDown: act(() => nudge(-VOLUME_STEP)),
+    volumeUp: act(() => nudge(VOLUME_STEP))
   };
+  function skip(delta) {
+    const player2 = current();
+    if (!player2 || !snapshot) return Promise.resolve();
+    const to = seekTarget(positionNow(player2, snapshot.receivedAt, Date.now()), player2.track?.length_ms ?? null, delta);
+    return api.control("seek", { player: player2.id, position_ms: Math.round(to) }, rules());
+  }
+  function nudge(delta) {
+    const player2 = current();
+    if (!player2 || player2.volume === null) return Promise.resolve();
+    return api.control("volume", { player: player2.id, level: volumeTarget(player2.volume, delta) }, rules());
+  }
   var player;
   var lyricsHandle;
   var shownPlayer = "";
@@ -511,7 +635,15 @@
     }
     paint(
       player,
-      settings.showControls ? playerPanel({ player: active, at, step, switchable: (view?.players.length ?? 0) > 1, on: handlers }) : null,
+      settings.showControls ? playerPanel({
+        player: active,
+        at,
+        step,
+        switchable: (view?.players.length ?? 0) > 1,
+        showApp: showAppName(settings.showAppName, view?.players.length ?? 0),
+        extras: { seek: settings.extraButtons.includes("seek"), volume: settings.extraButtons.includes("volume") },
+        on: handlers
+      }) : null,
       "p"
     );
     const lines = lyrics?.key === key ? lyrics.lines : null;
@@ -536,8 +668,63 @@
     lyricsHandle?.update(null);
     shownPlayer = "";
     shownLyrics = "";
+    profile?.();
+    profile = DRAWS && settings.profileTab ? addTab() : void 0;
     void loadLyrics();
     draw();
+  }
+  var profile;
+  var tabShown = "";
+  function tabKey() {
+    const player2 = current();
+    const key = player2 ? songKey(player2) : null;
+    const ready = lyrics?.key === key && lyrics?.lines ? lyrics.lines.length : -1;
+    return [key, player2?.status, player2?.identity, ready, settings.showArt, settings.showLyrics].join("|");
+  }
+  function refreshTab(force = false) {
+    const now = tabKey();
+    if (!profile || !force && now === tabShown) return;
+    tabShown = now;
+    profile.update?.();
+  }
+  function artFor(player2) {
+    if (!settings.showArt || !player2.track?.art_url) return null;
+    const port = Math.trunc(Number(settings.daemonPort)) || DEFAULT_PORT;
+    return `http://127.0.0.1:${port}/v1/art?player=${encodeURIComponent(player2.id)}&v=${tag(songKey(player2) ?? "")}`;
+  }
+  function addTab() {
+    return phoenix.ui.addProfileTab({
+      title: "Now Playing",
+      render(ctx) {
+        if (!ctx.userId || ctx.userId !== ctx.currentUserId) return elsewhere();
+        const player2 = current();
+        const key = player2 ? songKey(player2) : null;
+        return nowPlayingBlocks({
+          player: player2,
+          lyrics: lyrics?.key === key ? lyrics.lines : null,
+          lyricsEnabled: settings.showLyrics,
+          art: player2 ? artFor(player2) : null,
+          on: { toggle: handlers.toggle, next: handlers.next, previous: handlers.previous }
+        });
+      }
+    });
+  }
+  var announced;
+  function announce(player2) {
+    const key = player2?.status === "playing" ? songKey(player2) : null;
+    if (announced === void 0) {
+      announced = key;
+      return;
+    }
+    if (key === null || key === announced) return;
+    announced = key;
+    const track = player2?.track;
+    if (!settings.trackToasts || !track) return;
+    phoenix.ui.notify({
+      title: track.title,
+      body: [track.artists.join(", "), track.album].filter(Boolean).join(" \xB7 ") || void 0,
+      durationMs: 4e3
+    });
   }
   var running = true;
   phoenix.onUnload(() => {
@@ -595,7 +782,7 @@
       if (due < Date.now()) due = Date.now() + FRAME_MS;
       await phoenix.sleep(due - Date.now());
       const active = current();
-      if (active?.track && settings.showControls && (overflows(active.track.title) || overflows(subtitleFor(active)))) {
+      if (active?.track && settings.showControls && (overflows(active.track.title) || overflows(subtitleFor(active, showAppName(settings.showAppName, snapshot?.view.players.length ?? 0))))) {
         step++;
       }
       draw();

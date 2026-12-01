@@ -45,6 +45,7 @@ struct State {
     track: u32,
     position_us: i64,
     shuffle: bool,
+    volume: f64,
     loop_status: &'static str,
     can_seek: bool,
     /// Changes state without announcing it, like some real players.
@@ -160,6 +161,18 @@ impl PlayerInterface {
     }
 
     #[zbus(property)]
+    fn volume(&self) -> f64 {
+        self.0.lock().unwrap().volume
+    }
+
+    #[zbus(property)]
+    fn set_volume(&self, value: f64) {
+        let mut state = self.0.lock().unwrap();
+        state.volume = value;
+        state.calls.push(format!("Volume {value:.2}"));
+    }
+
+    #[zbus(property)]
     fn loop_status(&self) -> String {
         self.0.lock().unwrap().loop_status.into()
     }
@@ -196,6 +209,7 @@ async fn fake_player(bus: &Bus, name: &str, can_seek: bool) -> Fake {
         track: 1,
         position_us: 65_000_000,
         loop_status: "None",
+        volume: 0.5,
         can_seek,
         ..State::default()
     }));
@@ -239,6 +253,7 @@ async fn reads_a_player_that_was_already_open() {
     assert_eq!(player.position_ms, 65_000);
     assert_eq!(player.shuffle, Some(false));
     assert_eq!(player.loop_mode, Some(LoopMode::None));
+    assert_eq!(player.volume, Some(0.5));
     assert!(player.can_seek && player.can_next && player.can_previous);
     let track = player.track.as_ref().unwrap();
     assert_eq!(track.title, "Song 1");
@@ -306,7 +321,12 @@ async fn sends_the_other_controls_through() {
     backend.control("fake", Command::Previous).await.unwrap();
     backend.control("fake", Command::SetShuffle(true)).await.unwrap();
     backend.control("fake", Command::SetLoop(LoopMode::Track)).await.unwrap();
-    assert_eq!(fake.state.lock().unwrap().calls, ["Previous", "Shuffle true", "Loop Track"]);
+    backend.control("fake", Command::SetVolume(1.7)).await.unwrap();
+    assert_eq!(
+        fake.state.lock().unwrap().calls,
+        ["Previous", "Shuffle true", "Loop Track", "Volume 1.00"],
+        "volume is clamped"
+    );
 }
 
 #[tokio::test]

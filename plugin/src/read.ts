@@ -54,6 +54,7 @@ function readPlayer(value: unknown): Player {
     track: maybe(value.track, readTrack),
     position_ms: num(value.position_ms, "a position"),
     shuffle: maybe(value.shuffle, (v) => bool(v, "a shuffle state")),
+    volume: maybe(value.volume, (v) => num(v, "a volume")),
     loop_mode: maybe(value.loop_mode, (v) => (LOOPS.includes(v) ? (v as LoopMode) : fail("a loop mode"))),
     can_next: bool(value.can_next, "a capability"),
     can_previous: bool(value.can_previous, "a capability"),

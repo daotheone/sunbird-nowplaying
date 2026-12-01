@@ -94,6 +94,7 @@ mod tests {
             sampled_at: Instant::now(),
             shuffle: None,
             loop_mode: None,
+            volume: None,
             can_next: true,
             can_previous: true,
             can_seek: true,

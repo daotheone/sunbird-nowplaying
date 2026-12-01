@@ -100,6 +100,11 @@ impl<B: Backend> Hub<B> {
         }
     }
 
+    /// One open player by id, as it is now.
+    pub fn player(&self, id: &str) -> Option<Player> {
+        self.backend.players().borrow().iter().find(|p| p.id == id).cloned()
+    }
+
     /// Pins a player, or with `None` goes back to choosing automatically.
     pub fn pin(&self, id: Option<String>) {
         *self.pinned.lock().expect("pin lock") = id;
@@ -189,6 +194,7 @@ pub mod testing {
             sampled_at: std::time::Instant::now(),
             shuffle: None,
             loop_mode: None,
+            volume: None,
             can_next: true,
             can_previous: true,
             can_seek: true,

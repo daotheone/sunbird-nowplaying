@@ -104,3 +104,36 @@ export function query(fields: Record<string, string | number | boolean | null | 
 }
 
 export const idleAfterMs = (minutes: string | number): number => (Number(minutes) || 0) * 60_000;
+
+export type AppNameMode = "auto" | "always" | "never";
+
+// Naming the app is noise when there's only one; it matters when several players are open.
+export function showAppName(mode: AppNameMode, playersOpen: number): boolean {
+  return mode === "always" || (mode === "auto" && playersOpen > 1);
+}
+
+export const SEEK_STEP_MS = 10_000;
+export const VOLUME_STEP = 0.1;
+
+// Where a skip lands, kept inside the song.
+export function seekTarget(at: number, length: number | null, delta: number): number {
+  const target = Math.max(0, at + delta);
+  return length ? Math.min(target, Math.max(0, length - 1000)) : target;
+}
+
+// A volume nudged by a step, kept between silent and full, and rounded so repeated presses don't drift.
+export function volumeTarget(current: number, delta: number): number {
+  return Math.round(Math.min(1, Math.max(0, current + delta)) * 100) / 100;
+}
+
+// A short stable tag for a song, to put in an image address so a new song never shows the old cover.
+export function tag(text: string): string {
+  let hash = 5381;
+  for (const ch of text) hash = ((hash * 33) ^ ch.codePointAt(0)!) >>> 0;
+  return hash.toString(16);
+}
+
+// Every line of the lyrics, one per row, for a page that shows them all.
+export function allLyrics(lines: readonly Line[]): string {
+  return lines.map((line) => line.text || "♪").join("\n");
+}

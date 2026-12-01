@@ -1,6 +1,7 @@
 //! nowplayingd: serves what's playing on this computer to the Sunbird plugin.
 
 mod api;
+mod art;
 mod hub;
 mod install;
 mod lyrics;
@@ -67,6 +68,7 @@ async fn serve(port: u16) -> Result<()> {
     let app = Arc::new(api::App {
         hub: hub::Hub::new(backend().await?),
         lyrics: lyrics::Lyrics::new("https://lrclib.net", lyrics::default_cache_dir()),
+        art: art::Art::new(),
     });
     let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port)).await.with_context(|| {
         format!("couldn't listen on 127.0.0.1:{port}; is nowplayingd already running? (--port picks another)")

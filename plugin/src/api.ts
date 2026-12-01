@@ -63,8 +63,8 @@ export function daemon(port: () => number) {
     },
 
     async control(
-      action: "play-pause" | "next" | "previous" | "seek" | "shuffle" | "loop",
-      options: { player?: string; position_ms?: number; state?: string | boolean },
+      action: "play-pause" | "next" | "previous" | "seek" | "shuffle" | "loop" | "volume",
+      options: { player?: string; position_ms?: number; level?: number; state?: string | boolean },
       rules: Rules,
     ): Promise<void> {
       await ok(await call("POST", `/v1/control/${action}`, { ...options, ...withRules(rules) }));

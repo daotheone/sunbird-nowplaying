@@ -113,6 +113,11 @@ pub fn player(id: &str, identity: Option<String>, mut all: Props) -> Player {
         sampled_at: Instant::now(),
         shuffle: flag(&mut all, "Shuffle"),
         loop_mode,
+        volume: all
+            .remove("Volume")
+            .and_then(|v| f64::try_from(v).ok())
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(0.0, 1.0)),
         can_next: flag(&mut all, "CanGoNext").unwrap_or(true),
         can_previous: flag(&mut all, "CanGoPrevious").unwrap_or(true),
         can_seek: flag(&mut all, "CanSeek").unwrap_or(false),
