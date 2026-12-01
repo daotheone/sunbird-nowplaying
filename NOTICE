@@ -1,0 +1,17 @@
+sunbird-nowplaying
+Copyright 2026 daotheone
+
+This product includes software developed by daotheone
+(https://github.com/daotheone/sunbird-nowplaying).
+
+Redistributions and derivative works must keep this NOTICE file, as the
+Apache License 2.0, section 4(d), requires.
+
+Third-party material:
+
+  Material Design Icons (the player's button icons)
+  Copyright Google LLC, licensed under the Apache License 2.0
+  https://github.com/google/material-design-icons
+
+The Rust crates this builds on are listed in Cargo.lock; each is under its
+own license (mostly MIT or Apache-2.0).

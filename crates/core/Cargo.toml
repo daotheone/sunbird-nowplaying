@@ -1,0 +1,16 @@
+[package]
+name = "nowplaying-core"
+description = "Player model, player selection and synced-lyrics parsing for nowplayingd"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["sync"] }
+thiserror = "2"

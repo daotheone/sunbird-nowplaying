@@ -1,0 +1,18 @@
+[package]
+name = "nowplaying-mpris"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+[lints]
+workspace = true
+
+[dependencies]
+futures-util = "0.3.34"
+nowplaying-core = { version = "0.1.0", path = "../core" }
+tokio = { version = "1.54.1", features = ["rt", "sync", "macros", "time"] }
+tracing = "0.1.44"
+zbus = { version = "6.6.0", default-features = false, features = ["tokio", "proxy"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "process", "io-util"] }
+zbus = { version = "6.6.0", default-features = false, features = ["tokio", "proxy", "service"] }

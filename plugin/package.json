@@ -1,0 +1,16 @@
+{
+  "name": "now-playing",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "types": "curl -fsSL -o phoenix.d.ts https://raw.githubusercontent.com/sunbird-tools/sunbird/main/crates/runtime/phoenix.d.ts",
+    "check": "tsc -p .",
+    "test": "node --test \"test/*.test.ts\"",
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.10",
+    "typescript": "5.9.3",
+    "@types/node": "24.0.0"
+  }
+}

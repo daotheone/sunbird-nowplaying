@@ -1,0 +1,58 @@
+name: Release
+
+# Push a tag like v0.1.0 to build static Linux binaries and publish them.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            target: x86_64-unknown-linux-musl
+          - arch: aarch64
+            target: aarch64-unknown-linux-musl
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      # Zig is the C compiler for the TLS library, so both targets build the same way.
+      - uses: mlugg/setup-zig@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - run: cargo zigbuild --release --locked --target ${{ matrix.target }} -p nowplayingd
+      - name: Package
+        run: |
+          asset="nowplayingd-${{ matrix.arch }}-unknown-linux-musl.tar.gz"
+          mkdir dist
+          cp "target/${{ matrix.target }}/release/nowplayingd" dist/
+          tar -C dist -czf "$asset" nowplayingd
+          sha256sum "$asset" > "$asset.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.arch }}
+          path: nowplayingd-*
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: assets/*
+          generate_release_notes: true
