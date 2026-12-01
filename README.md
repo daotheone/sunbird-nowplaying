@@ -96,7 +96,8 @@ This was written from scratch, but it stands on good ideas from earlier projects
 - **[Equicord](https://github.com/Equicord/Equicord) `musicControls`** (GPL-3.0): lyrics above or below the player, a lyric delay, purging the lyrics cache, a note for songs without lyrics
 - **[verstummter/music-controls](https://github.com/verstummter/music-controls)** (GPL-3.0): the first Sunbird port of these ideas, and the reason this exists
 - **[DiscordLyrics](https://github.com/zzblow/DiscordLyrics)** (GPL-3.0): synced lyrics from LRCLIB inside Discord
-- **[playerctl](https://github.com/altdesktop/playerctl)** (LGPL-3.0) and **[Waybar](https://github.com/Alexays/Waybar)**'s MPRIS module (MIT): picking and ignoring players by name, following players by their signals
+- **[playerctl](https://github.com/altdesktop/playerctl)** (LGPL-3.0): choosing players by name and ignoring some, and following players by their signals instead of polling
+- **[Waybar](https://github.com/Alexays/Waybar)**'s MPRIS module (MIT): ignoring players by name
 - **[GNOME Media Controls](https://github.com/sakithb/media-controls)** (MIT): scrolling long titles, a player blacklist
 - **[LRCLIB](https://lrclib.net)** (MIT), for the lyrics themselves
 - **[Material Design Icons](https://github.com/google/material-design-icons)** (Apache-2.0), for the button icons
