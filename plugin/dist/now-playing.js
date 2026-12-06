@@ -1,7 +1,8 @@
 // @description Media controls and synced lyrics above your account, for any player on Linux
 // @version 0.2.0
 // @author daotheone
-// @min-sunbird 2026.11.29.2238
+// @platform linux
+// @min-sunbird 2026.12.03.0301
 // @permissions http
 "use strict";
 (() => {
@@ -74,6 +75,16 @@
     const track = player2.track;
     if (!track) return null;
     return [track.title, track.artists.join(","), track.album ?? "", track.length_ms ?? ""].join("\0");
+  }
+  function tag(text) {
+    let hash = 5381;
+    for (const ch of text) hash = (hash * 33 ^ ch.codePointAt(0)) >>> 0;
+    return hash.toString(16);
+  }
+  function artUrl(port2, player2) {
+    const key = songKey(player2);
+    if (!player2.track?.art_url || key === null) return null;
+    return `http://127.0.0.1:${port2}/v1/art?${query({ player: player2.id, v: tag(`${key}\0${player2.track.art_url}`) })}`;
   }
   function query(fields) {
     return Object.entries(fields).filter(([, value]) => value !== void 0 && value !== null && value !== "").map(([name, value]) => `${name}=${encodeURIComponent(String(value))}`).join("&");
@@ -180,8 +191,8 @@
   var API_VERSION = 1;
   var DaemonError = class extends Error {
   };
-  function daemon(port) {
-    const base = () => `http://127.0.0.1:${port()}`;
+  function daemon(port2) {
+    const base = () => `http://127.0.0.1:${port2()}`;
     async function call(method, path, params = {}) {
       const text = query(params);
       try {
@@ -192,7 +203,7 @@
         });
       } catch (err) {
         phoenix.log.info("now-playing: daemon unreachable:", err);
-        throw new DaemonError(`Can't reach nowplayingd on port ${port()}. Is it running? (run \`nowplayingd install\`)`);
+        throw new DaemonError(`Can't reach nowplayingd on port ${port2()}. Is it running? (run \`nowplayingd install\`)`);
       }
     }
     async function ok(response) {
@@ -258,7 +269,10 @@
     back: svg("M11 18V6l-8.5 6zm.5-6 8.5 6V6z"),
     forward: svg("M4 18l8.5-6L4 6zm9-12v12l8.5-6z"),
     volumeDown: svg("M18.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM5 9v6h4l5 5V4L9 9z"),
-    volumeUp: svg("M3 9v6h4l5 5V4L7 9zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z")
+    volumeUp: svg("M3 9v6h4l5 5V4L7 9zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"),
+    // The account-row button, while the panels show and while they're hidden.
+    music: svg("M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"),
+    musicOff: svg("M4.27 3 3 4.27l9 9v.28c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4v-1.73L19.73 21 21 19.73 4.27 3zM14 7h4V3h-6v5.18l2 2z")
   };
   function subtitleFor(player2, showApp = true) {
     const track = player2.track;
@@ -268,7 +282,7 @@
     if (showApp || parts.length === 0) parts.push(`in ${player2.identity}`);
     return parts.join(" \xB7 ");
   }
-  function playerPanel({ player: player2, at, step: step2, switchable, showApp, extras, on }) {
+  function playerPanel({ player: player2, at, step: step2, switchable, showApp, extras, art, on }) {
     const track = player2.track;
     if (!track) return null;
     const subtitle = subtitleFor(player2, showApp);
@@ -303,6 +317,7 @@
     if (switchable) buttons.push({ label: "Switch player", icon: ICONS.switch, onPress: on.switchPlayer });
     const length = track.length_ms;
     return {
+      image: art ?? void 0,
       title: ticker(track.title, step2),
       subtitle: ticker(subtitle, step2),
       // A stream, or a player that doesn't say how long the song is, gets no bar.
@@ -317,6 +332,7 @@
   function seen(panel) {
     if (!panel) return "";
     return JSON.stringify([
+      panel.image,
       panel.title,
       panel.subtitle,
       panel.progress && [panel.progress.start, panel.progress.end],
@@ -365,6 +381,8 @@
   var LYRICS_RETRY_MS = 6e4;
   var FRAME_MS = 150;
   var DRAWS = phoenix.platform === "linux";
+  var HIDDEN_KEY = "panelsHidden";
+  var HIDDEN_TINT = 4294065987;
   var settings = phoenix.settings.define({
     daemonPort: {
       type: "number",
@@ -379,6 +397,12 @@
       description: "The player above your account",
       default: true,
       onChange: () => rebuild()
+    },
+    showArt: {
+      type: "switch",
+      title: "Show album art",
+      description: "The cover beside the song, loaded from nowplayingd on this computer",
+      default: true
     },
     showLyrics: {
       type: "switch",
@@ -436,6 +460,13 @@
       description: "A small notification when the song changes",
       default: false
     },
+    accountButton: {
+      type: "switch",
+      title: "Hide button by your account",
+      description: "A \u266A next to Mute that hides and shows the panels",
+      default: true,
+      onChange: () => placeButton()
+    },
     profileTab: {
       type: "switch",
       title: "Now Playing tab on your profile",
@@ -492,7 +523,8 @@
       }
     }
   });
-  var api = daemon(() => Math.trunc(Number(settings.daemonPort)) || DEFAULT_PORT);
+  var port = () => Math.trunc(Number(settings.daemonPort)) || DEFAULT_PORT;
+  var api = daemon(port);
   var rules = () => ({ ignore: settings.ignoreApps, prefer: settings.preferApps });
   function describe(err) {
     if (err instanceof DaemonError) return err.message;
@@ -610,7 +642,7 @@
   function draw() {
     const view = snapshot?.view;
     const active = view?.active;
-    const visible = DRAWS && snapshot && active?.track && !isIdle();
+    const visible = DRAWS && snapshot && active?.track && !isIdle() && !hidden;
     if (!visible || !active || !snapshot) {
       paint(player, null, "p");
       paint(lyricsHandle, null, "l");
@@ -631,6 +663,7 @@
         switchable: (view?.players.length ?? 0) > 1,
         showApp: showAppName(settings.showAppName, view?.players.length ?? 0),
         extras: { seek: settings.extraButtons.includes("seek"), volume: settings.extraButtons.includes("volume") },
+        art: settings.showArt ? artUrl(port(), active) : null,
         on: handlers
       }) : null,
       "p"
@@ -661,6 +694,36 @@
     profile = DRAWS && settings.profileTab ? addTab() : void 0;
     void loadLyrics();
     draw();
+  }
+  var hidden = phoenix.storage.get(HIDDEN_KEY) === true;
+  var button;
+  function buttonLook() {
+    return hidden ? { icon: ICONS.musicOff, label: "Show now playing", tint: HIDDEN_TINT } : { icon: ICONS.music, label: "Hide now playing", tint: null };
+  }
+  function placeButton() {
+    button?.();
+    button = void 0;
+    if (!DRAWS) return;
+    if (!settings.accountButton) {
+      if (hidden) {
+        hidden = false;
+        phoenix.storage.set(HIDDEN_KEY, false);
+        draw();
+      }
+      return;
+    }
+    const look = buttonLook();
+    button = phoenix.ui.addAccountButton({
+      icon: look.icon,
+      label: look.label,
+      tint: look.tint ?? void 0,
+      onPress() {
+        hidden = !hidden;
+        phoenix.storage.set(HIDDEN_KEY, hidden);
+        button?.update(buttonLook());
+        draw();
+      }
+    });
   }
   var profile;
   var tabShown = "";
@@ -779,6 +842,7 @@
     }
   }
   rebuild();
+  placeButton();
   void watch();
   void frames();
 })();

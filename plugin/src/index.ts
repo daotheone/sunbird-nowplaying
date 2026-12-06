@@ -6,6 +6,7 @@ import {
   type AppNameMode,
   SEEK_STEP_MS,
   VOLUME_STEP,
+  artUrl,
   idleAfterMs,
   overflows,
   positionNow,
@@ -14,7 +15,7 @@ import {
   songKey,
   volumeTarget,
 } from "./logic.ts";
-import { lyricsPanel, playerPanel, seen, subtitleFor, type Handlers } from "./panel.ts";
+import { ICONS, lyricsPanel, playerPanel, seen, subtitleFor, type Handlers } from "./panel.ts";
 import { elsewhere, nowPlayingBlocks } from "./profile.ts";
 import type { Line, Player, View } from "./types.ts";
 
@@ -32,6 +33,10 @@ const LYRICS_RETRY_MS = 60_000;
 const FRAME_MS = 150;
 // Phoenix draws these on desktop; MPRIS is Linux's.
 const DRAWS = phoenix.platform === "linux";
+// Where "hide the panels" is kept, so it lasts across restarts.
+const HIDDEN_KEY = "panelsHidden";
+// The account-row button's tint while the panels are hidden, Discord's red as on a muted mic.
+const HIDDEN_TINT = 0xfff23f43;
 
 const settings = phoenix.settings.define({
   daemonPort: {
@@ -47,6 +52,12 @@ const settings = phoenix.settings.define({
     description: "The player above your account",
     default: true,
     onChange: () => rebuild(),
+  },
+  showArt: {
+    type: "switch",
+    title: "Show album art",
+    description: "The cover beside the song, loaded from nowplayingd on this computer",
+    default: true,
   },
   showLyrics: {
     type: "switch",
@@ -103,6 +114,13 @@ const settings = phoenix.settings.define({
     title: "Announce new songs",
     description: "A small notification when the song changes",
     default: false,
+  },
+  accountButton: {
+    type: "switch",
+    title: "Hide button by your account",
+    description: "A ♪ next to Mute that hides and shows the panels",
+    default: true,
+    onChange: () => placeButton(),
   },
   profileTab: {
     type: "switch",
@@ -161,7 +179,8 @@ const settings = phoenix.settings.define({
   },
 });
 
-const api = daemon(() => Math.trunc(Number(settings.daemonPort)) || DEFAULT_PORT);
+const port = () => Math.trunc(Number(settings.daemonPort)) || DEFAULT_PORT;
+const api = daemon(port);
 const rules = () => ({ ignore: settings.ignoreApps, prefer: settings.preferApps });
 
 function describe(err: unknown): string {
@@ -309,7 +328,7 @@ function paint(handle: Phoenix.UserPanelHandle | undefined, panel: Phoenix.UserP
 function draw() {
   const view = snapshot?.view;
   const active = view?.active;
-  const visible = DRAWS && snapshot && active?.track && !isIdle();
+  const visible = DRAWS && snapshot && active?.track && !isIdle() && !hidden;
   if (!visible || !active || !snapshot) {
     paint(player, null, "p");
     paint(lyricsHandle, null, "l");
@@ -331,6 +350,7 @@ function draw() {
           switchable: (view?.players.length ?? 0) > 1,
           showApp: showAppName(settings.showAppName as AppNameMode, view?.players.length ?? 0),
           extras: { seek: settings.extraButtons.includes("seek"), volume: settings.extraButtons.includes("volume") },
+          art: settings.showArt ? artUrl(port(), active) : null,
           on: handlers,
         })
       : null,
@@ -367,6 +387,45 @@ function rebuild() {
   profile = DRAWS && settings.profileTab ? addTab() : undefined;
   void loadLyrics();
   draw();
+}
+
+// The button by your account that hides and shows the panels. The profile tab and the
+// notifications stay; this is for getting the panels out of the way.
+
+let hidden = phoenix.storage.get<boolean>(HIDDEN_KEY) === true;
+let button: Phoenix.ButtonRemover | undefined;
+
+function buttonLook(): Phoenix.ButtonPatch {
+  return hidden
+    ? { icon: ICONS.musicOff, label: "Show now playing", tint: HIDDEN_TINT }
+    : { icon: ICONS.music, label: "Hide now playing", tint: null };
+}
+
+function placeButton() {
+  button?.();
+  button = undefined;
+  if (!DRAWS) return;
+  if (!settings.accountButton) {
+    // Without the button there'd be no way to bring hidden panels back.
+    if (hidden) {
+      hidden = false;
+      phoenix.storage.set(HIDDEN_KEY, false);
+      draw();
+    }
+    return;
+  }
+  const look = buttonLook();
+  button = phoenix.ui.addAccountButton({
+    icon: look.icon!,
+    label: look.label!,
+    tint: look.tint ?? undefined,
+    onPress() {
+      hidden = !hidden;
+      phoenix.storage.set(HIDDEN_KEY, hidden);
+      button?.update(buttonLook());
+      draw();
+    },
+  });
 }
 
 // The profile tab, and what makes it draw again.
@@ -510,5 +569,6 @@ async function frames() {
 }
 
 rebuild();
+placeButton();
 void watch();
 void frames();

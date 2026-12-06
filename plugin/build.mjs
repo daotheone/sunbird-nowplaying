@@ -7,6 +7,7 @@ const banner = [
   `// @description ${manifest.description}`,
   `// @version ${manifest.version}`,
   `// @author ${manifest.author}`,
+  manifest.platform !== undefined && `// @platform ${[manifest.platform].flat().join(",")}`,
   manifest.minSunbird && `// @min-sunbird ${manifest.minSunbird}`,
   manifest.permissions?.length > 0 && `// @permissions ${manifest.permissions.join(" ")}`,
 ]

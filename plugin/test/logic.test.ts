@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { allLyrics, clock, idleAfterMs, lineAt, lyricLines, overflows, positionNow, query, seekTarget, showAppName, songKey, ticker, volumeTarget, wrap } from "../src/logic.ts";
+import { allLyrics, artUrl, clock, idleAfterMs, lineAt, lyricLines, overflows, positionNow, query, seekTarget, showAppName, songKey, ticker, volumeTarget, wrap } from "../src/logic.ts";
 import { elsewhere, nowPlayingBlocks } from "../src/profile.ts";
 import { readLyrics, readView } from "../src/read.ts";
 import { playerPanel, seen, subtitleFor } from "../src/panel.ts";
@@ -25,7 +25,7 @@ const player = (over: Partial<Player> = {}): Player => ({
 
 const noop = () => {};
 const on = { toggle: noop, next: noop, previous: noop, shuffle: noop, repeat: noop, switchPlayer: noop, seekBack: noop, seekForward: noop, volumeDown: noop, volumeUp: noop };
-const plain = { showApp: true, extras: { seek: false, volume: false } };
+const plain = { showApp: true, extras: { seek: false, volume: false }, art: null };
 
 test("clock reads minutes, and hours when there are any", () => {
   assert.equal(clock(0), "0:00");
@@ -176,7 +176,7 @@ test("volume steps stay between silent and full without drifting", () => {
 
 test("extra buttons appear only when asked for and supported", () => {
   const labels = (p: Player, seek: boolean, volume: boolean) =>
-    playerPanel({ player: p, at: 0, step: 0, switchable: false, showApp: true, extras: { seek, volume }, on })!.buttons!.map((b) => b.label);
+    playerPanel({ player: p, at: 0, step: 0, switchable: false, showApp: true, extras: { seek, volume }, art: null, on })!.buttons!.map((b) => b.label);
   assert.deepEqual(labels(player(), false, false), ["Shuffle", "Previous", "Pause", "Next", "Repeat"]);
   assert.deepEqual(labels(player(), true, true), [
     "Shuffle", "Previous", "Back 10 seconds", "Pause", "Forward 10 seconds", "Next", "Repeat", "Volume down", "Volume up",
@@ -208,4 +208,22 @@ test("the tab explains itself when there is nothing to show", () => {
   const paused = nowPlayingBlocks({ ...base, player: player({ status: "paused" }) });
   assert.equal((paused[1] as { buttons: { label: string }[] }).buttons[1]!.label, "▶ Play");
   assert.match((elsewhere()[0] as { text: string }).text, /own profile/);
+});
+
+test("the cover comes from the daemon, at an address that changes with the song", () => {
+  const p = player({ track: { ...player().track!, art_url: "file:///music/cover.jpg" } });
+  const url = artUrl(7843, p)!;
+  assert.match(url, /^http:\/\/127\.0\.0\.1:7843\/v1\/art\?player=[^&]+&v=[0-9a-f]+$/);
+  assert.equal(artUrl(7843, p), url, "the same song keeps its address");
+  assert.notEqual(artUrl(7843, { ...p, track: { ...p.track!, title: "Another" } }), url);
+  assert.notEqual(artUrl(7843, { ...p, track: { ...p.track!, art_url: "file:///music/other.jpg" } }), url);
+  assert.equal(artUrl(7843, { ...p, track: { ...p.track!, art_url: null } }), null, "no cover, no image");
+  assert.equal(artUrl(7843, { ...p, track: null }), null);
+});
+
+test("the panel draws the cover it's given, and a new cover is sent again", () => {
+  const panel = (art: string | null) => playerPanel({ player: player(), at: 0, step: 0, switchable: false, ...plain, art, on })!;
+  assert.equal(panel("http://127.0.0.1:7843/v1/art?player=x&v=1").image, "http://127.0.0.1:7843/v1/art?player=x&v=1");
+  assert.equal(panel(null).image, undefined);
+  assert.notEqual(seen(panel("http://a/1")), seen(panel("http://a/2")));
 });

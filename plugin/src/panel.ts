@@ -20,6 +20,9 @@ export const ICONS = {
   forward: svg("M4 18l8.5-6L4 6zm9-12v12l8.5-6z"),
   volumeDown: svg("M18.5 12c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM5 9v6h4l5 5V4L9 9z"),
   volumeUp: svg("M3 9v6h4l5 5V4L7 9zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"),
+  // The account-row button, while the panels show and while they're hidden.
+  music: svg("M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"),
+  musicOff: svg("M4.27 3 3 4.27l9 9v.28c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4v-1.73L19.73 21 21 19.73 4.27 3zM14 7h4V3h-6v5.18l2 2z"),
 };
 
 export interface Handlers {
@@ -51,6 +54,8 @@ export interface PlayerPanelInput {
   // Name the app in the subtitle.
   showApp: boolean;
   extras: Extras;
+  // Where the cover can be loaded from, or null to draw none.
+  art: string | null;
   on: Handlers;
 }
 
@@ -64,7 +69,7 @@ export function subtitleFor(player: Player, showApp = true): string {
   return parts.join(" · ");
 }
 
-export function playerPanel({ player, at, step, switchable, showApp, extras, on }: PlayerPanelInput): Phoenix.UserPanel | null {
+export function playerPanel({ player, at, step, switchable, showApp, extras, art, on }: PlayerPanelInput): Phoenix.UserPanel | null {
   const track = player.track;
   if (!track) return null;
   const subtitle = subtitleFor(player, showApp);
@@ -101,6 +106,7 @@ export function playerPanel({ player, at, step, switchable, showApp, extras, on 
 
   const length = track.length_ms;
   return {
+    image: art ?? undefined,
     title: ticker(track.title, step),
     subtitle: ticker(subtitle, step),
     // A stream, or a player that doesn't say how long the song is, gets no bar.
@@ -125,6 +131,7 @@ export function lyricsPanel(
 export function seen(panel: Phoenix.UserPanel | null): string {
   if (!panel) return "";
   return JSON.stringify([
+    panel.image,
     panel.title,
     panel.subtitle,
     panel.progress && [panel.progress.start, panel.progress.end],

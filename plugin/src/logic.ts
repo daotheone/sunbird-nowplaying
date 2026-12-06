@@ -95,6 +95,22 @@ export function songKey(player: Player): string | null {
   return [track.title, track.artists.join(","), track.album ?? "", track.length_ms ?? ""].join("\u0000");
 }
 
+// A short stable tag for a song, to put in an image address so a new song never shows the old cover.
+export function tag(text: string): string {
+  let hash = 5381;
+  for (const ch of text) hash = ((hash * 33) ^ ch.codePointAt(0)!) >>> 0;
+  return hash.toString(16);
+}
+
+// Where the panel loads the active song's cover from: the daemon, which reads the player's
+// `file://` or `https://` address and only ever answers with picture bytes. The tag changes with
+// the song, so a cached cover from the last one is never reused. Null when the player has none.
+export function artUrl(port: number, player: Player): string | null {
+  const key = songKey(player);
+  if (!player.track?.art_url || key === null) return null;
+  return `http://127.0.0.1:${port}/v1/art?${query({ player: player.id, v: tag(`${key}\u0000${player.track.art_url}`) })}`;
+}
+
 // `a=1&b=x%20y` from the fields that have a value.
 export function query(fields: Record<string, string | number | boolean | null | undefined>): string {
   return Object.entries(fields)
