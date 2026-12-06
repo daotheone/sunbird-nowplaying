@@ -632,10 +632,21 @@
   var shownLyrics = "";
   var step = 0;
   var stepFor = null;
+  var PANELS_VIEW = "user_panel_view::PanelView";
+  var repaint = (() => {
+    if (!DRAWS || !phoenix.ui.patchView) return void 0;
+    try {
+      return phoenix.ui.patchView(PANELS_VIEW, {});
+    } catch (err) {
+      phoenix.log.warn("now-playing: no X11 repaint:", err);
+      return void 0;
+    }
+  })();
   function paint(handle, panel, last) {
     const now = seen(panel);
     if (!handle || now === (last === "p" ? shownPlayer : shownLyrics)) return;
     handle.update(panel);
+    repaint?.update({});
     if (last === "p") shownPlayer = now;
     else shownLyrics = now;
   }

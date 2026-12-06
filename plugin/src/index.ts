@@ -317,10 +317,27 @@ let shownLyrics = "";
 let step = 0;
 let stepFor: string | null = null;
 
+// Sunbird shows a panel update by forcing Discord to repaint, which on Linux only works under
+// Wayland. Under X11 the update waits for something else to repaint, while each update hands the
+// buttons new ids, so the stale buttons on screen press nothing. Telling the view that holds the
+// panels that it changed (an empty patch, updated) repaints it through GPUI's own event loop, which
+// X11 has too.
+const PANELS_VIEW = "user_panel_view::PanelView";
+const repaint: Phoenix.ViewPatchHandle | undefined = (() => {
+  if (!DRAWS || !phoenix.ui.patchView) return undefined;
+  try {
+    return phoenix.ui.patchView(PANELS_VIEW, {});
+  } catch (err) {
+    phoenix.log.warn("now-playing: no X11 repaint:", err);
+    return undefined;
+  }
+})();
+
 function paint(handle: Phoenix.UserPanelHandle | undefined, panel: Phoenix.UserPanel | null, last: "p" | "l") {
   const now = seen(panel);
   if (!handle || now === (last === "p" ? shownPlayer : shownLyrics)) return;
   handle.update(panel);
+  repaint?.update({});
   if (last === "p") shownPlayer = now;
   else shownLyrics = now;
 }

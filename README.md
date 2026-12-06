@@ -16,7 +16,7 @@ Media controls and synced lyrics above your account in Discord, for **whatever i
 
 ## Install
 
-Linux only (for now), Sunbird `2026.12.03.0301` or newer.
+Linux only (for now), Sunbird v0.6.4 or newer (build `2026.12.03.0301`): it needs panel pictures and the account-row button.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/daotheone/sunbird-nowplaying/main/install.sh | sh
